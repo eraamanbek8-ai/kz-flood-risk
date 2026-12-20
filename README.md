@@ -174,6 +174,10 @@ Open-Meteo.com Weather API. Zenodo. https://doi.org/10.5281/ZENODO.7970649).
 Generated using Copernicus Climate Change Service information. River discharge from
 the Copernicus Global Flood Awareness System (GloFAS) via Open-Meteo.
 
+## How this was built
+
+Developed with AI assistance (Claude). Problem choice, design decisions, review of every change and testing were done by me.
+
 ## License
 
 MIT – see [LICENSE](LICENSE).
