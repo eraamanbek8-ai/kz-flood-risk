@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Secrets and local settings
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+secrets*.json
+
+# Caches
+.cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Downloaded data (re-created by run_analysis.py)
+data/raw/
+data/*.csv
+data/*.json
+data/*.zip
+data/*.nc
+
+# Demo output from fake data
+outputs/figures_demo/
+outputs/*_demo.csv
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
