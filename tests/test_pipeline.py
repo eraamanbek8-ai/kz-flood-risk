@@ -4,7 +4,9 @@ import pytest
 
 from kzflood.data import daily_json_to_frame
 from kzflood.features import seasonal_features, spring_peaks, thaw_onset_doy
-from kzflood.risk import build_risk_table, evaluate, major_flood_years, risk_class, zscores
+from kzflood.risk import (DEFAULT_WEIGHTS, DRIVERS, build_risk_table, evaluate,
+                          loo_linear_model, loo_risk_class, major_flood_years, risk_class,
+                          zscores)
 from kzflood.synthetic import fake_discharge, fake_weather
 
 
@@ -180,3 +182,98 @@ def test_main_river_cell_uses_biggest_flow_and_caches(tmp_path, monkeypatch):
     assert len(calls) == 1
     assert (cell["latitude"], cell["longitude"]) == points[7]
     assert cell == again
+
+
+def _random_table(n=20, seed=0):
+    rng = np.random.default_rng(seed)
+    table = pd.DataFrame(rng.gamma(4.0, 20.0, size=(n, 3)), columns=DRIVERS,
+                         index=range(2000, 2000 + n))
+    table["peak_discharge"] = (3 * table["winter_snowfall_cm"] + table["autumn_precip_mm"]
+                               + rng.normal(0, 20, n))
+    return table
+
+
+def test_loo_linear_model_scales_test_year_with_training_stats():
+    table = _random_table()
+    predicted = loo_linear_model(table)
+    year = 2007
+    train, test = table.drop(index=year), table.loc[[year]]
+    mean, std = train[DRIVERS].mean(), train[DRIVERS].std(ddof=0)
+    X = np.column_stack([np.ones(len(train)), ((train[DRIVERS] - mean) / std).to_numpy()])
+    coef, *_ = np.linalg.lstsq(X, train["peak_discharge"].to_numpy(), rcond=None)
+    x = np.concatenate([[1.0], ((test[DRIVERS] - mean) / std).to_numpy()[0]])
+    assert predicted.loc[year] == pytest.approx(x @ coef)
+
+
+def test_loo_linear_model_ignores_held_out_target():
+    table = _random_table()
+    changed = table.copy()
+    changed.loc[2007, "peak_discharge"] = 1e9
+    assert loo_linear_model(changed).loc[2007] == pytest.approx(loo_linear_model(table).loc[2007])
+
+
+def test_loo_risk_class_boundaries_exclude_held_out_year():
+    table = _random_table()
+    changed = table.copy()
+    changed.loc[2007, DRIVERS] = [1e6, 1e6, 1e6]  # an extreme held-out year
+    before, after = loo_risk_class(table), loo_risk_class(changed)
+    # The held-out year does not move its own z-score stats or class boundaries ...
+    assert after.loc[2007, "loo_class_low"] == pytest.approx(before.loc[2007, "loo_class_low"])
+    assert after.loc[2007, "loo_class_high"] == pytest.approx(before.loc[2007, "loo_class_high"])
+    assert after.loc[2007, "loo_risk_class"] == "high"
+    # ... but it is a training year for every other year
+    assert after.loc[2008, "loo_class_high"] != pytest.approx(before.loc[2008, "loo_class_high"])
+
+
+def test_loo_risk_class_matches_manual_calculation():
+    table = _random_table(n=9, seed=1)
+    result = loo_risk_class(table)
+    year = 2004
+    train, test = table.drop(index=year), table.loc[[year]]
+    mean, std = train[DRIVERS].mean(), train[DRIVERS].std(ddof=0)
+    total = sum(DEFAULT_WEIGHTS.values())
+    def index(frame):
+        z = (frame[DRIVERS] - mean) / std
+        return sum(z[c] * w for c, w in DEFAULT_WEIGHTS.items()) / total
+    low, high = index(train).quantile([1 / 3, 2 / 3])
+    value = float(index(test).iloc[0])
+    expected = "high" if value >= high else "low" if value <= low else "medium"
+    assert result.loc[year, "loo_risk_index"] == pytest.approx(value)
+    assert result.loc[year, "loo_class_low"] == pytest.approx(low)
+    assert result.loc[year, "loo_class_high"] == pytest.approx(high)
+    assert result.loc[year, "loo_risk_class"] == expected
+
+
+def test_history_columns_still_use_all_years():
+    table = build_risk_table(_random_table()[DRIVERS], _random_table()[["peak_discharge"]])
+    z = zscores(table)
+    total = sum(DEFAULT_WEIGHTS.values())
+    expected = sum(z[c] * w for c, w in DEFAULT_WEIGHTS.items()) / total
+    assert np.allclose(table["risk_index"], expected)
+    assert table["risk_class"].equals(risk_class(table["risk_index"]))
+
+
+def test_evaluate_counts_held_out_class():
+    table = pd.DataFrame({
+        "risk_index": [0.0, 1.0, 2.0], "peak_discharge": [1.0, 2.0, 3.0],
+        "loo_predicted_peak": [1.0, 2.0, 3.0], "major_flood": [False, True, True],
+        "risk_class": ["low", "high", "high"], "loo_risk_class": ["low", "medium", "high"],
+    })
+    scores = evaluate(table)
+    assert scores["major_flood_years"] == 2
+    assert scores["major_flood_years_rated_high"] == 1
+
+
+def test_run_analysis_saves_loo_predictions(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[1] / "run_analysis.py"
+    subprocess.run([sys.executable, str(script), "--demo", "--stations", "oral",
+                    "--out", str(tmp_path)], check=True, capture_output=True)
+    loo = pd.read_csv(tmp_path / "loo_predictions_demo.csv")
+    assert list(loo.columns) == ["station", "year", "peak_discharge", "major_flood",
+                                 "loo_predicted_peak", "loo_risk_index", "loo_class_low",
+                                 "loo_class_high", "loo_risk_class"]
+    assert len(loo) == 34 and loo["loo_predicted_peak"].notna().all()

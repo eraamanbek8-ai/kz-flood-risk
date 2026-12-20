@@ -90,6 +90,9 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     suffix = "_demo" if args.demo else ""
     all_tables.to_csv(args.out / f"risk_table{suffix}.csv", index=False)
+    loo_columns = ["station", "year", "peak_discharge", "major_flood", "loo_predicted_peak",
+                   "loo_risk_index", "loo_class_low", "loo_class_high", "loo_risk_class"]
+    all_tables[loo_columns].to_csv(args.out / f"loo_predictions{suffix}.csv", index=False)
     heat = all_tables.pivot(index="station", columns="year", values="risk_index")
     plots.risk_heatmap(heat, figures / "risk_heatmap.png")
 

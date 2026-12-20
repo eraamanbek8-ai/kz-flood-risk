@@ -6,11 +6,16 @@ with the Zhaiyk (Ural), Esil (Ishim), Tobol and Ilek river basins hit hardest.
 
 This project asks a simple question with open data:
 
-> **Could the 2024 floods have been flagged in advance from weather data alone?**
+> **How well can historical weather data explain past spring flood risk?**
 
-It downloads 30+ years of daily weather and river discharge for five river towns,
+It downloads daily weather (1991–2024) and river discharge (spring peaks for
+1997–2024, 28 seasons) for five river towns,
 builds a few physically motivated "flood driver" features, combines them into a
 transparent risk index, and checks how well the index ranks past flood years.
+
+**This is an explanatory, historical risk index, not an advance forecast.**
+`spring_rain_mm` covers 1 March – 30 April of the flood year itself, so the index
+for a spring is only complete once that spring is under way.
 
 ## Data (free, no API key)
 
@@ -44,9 +49,12 @@ For each "flood year" Y the code computes:
    weighted average (snow 0.5, autumn 0.25, spring rain 0.25). No fitting.
 2. **Validation.** A "major flood year" is a year whose spring peak is in the top
    10 % for that station. The index is scored with Spearman rank correlation and
-   with how many major flood years land in the "high" risk third.
+   with how many major flood years land in the "high" risk third. For that count
+   each year is held out: its z-scores and the low/medium/high boundaries are
+   computed from the other years only.
 3. **Linear model.** Least-squares regression of peak discharge on the z-scores,
-   evaluated with leave-one-out cross-validation so no year predicts itself.
+   evaluated with leave-one-out cross-validation so no year predicts itself; the
+   z-score mean/std come from the training years only.
 
 ## Quick start
 
@@ -75,6 +83,7 @@ Outputs:
 * `outputs/figures/<station>_risk_vs_peak.png` – risk index vs. peak flow
 * `outputs/figures/risk_heatmap.png` – risk index for every station and year
 * `outputs/risk_table.csv`, `outputs/summary.csv`
+* `outputs/loo_predictions.csv` – one row per station and year, that year held out: predicted peak (empty for years without discharge data, 1991–1996), held-out risk index, class boundaries from the other years and risk class
 
 ## Results
 
@@ -97,8 +106,9 @@ Numbers below are from `outputs/summary.csv` and `outputs/risk_table.csv`
 * Across stations, the index ranks spring peaks with Spearman ρ = **0.19 – 0.87**
   (lowest at Atyrau, highest at Aktobe).
 * **14 of 15** major flood years were rated "high"; the one miss is Petropavl
-  1997 (rated "medium"). The low/medium/high class boundaries are computed from
-  all years, including 2024.
+  1997 (rated "medium"). For this count the low/medium/high boundaries are
+  computed without the year being rated; the class of 2024 above describes the
+  history and uses all years.
 * The strongest single driver was **winter snowfall**: mean Spearman ρ with peak
   discharge 0.51, against 0.32 for autumn precipitation and 0.18 for spring
   rain. Snowfall was the top driver at Petropavl, Kostanay and Aktobe; at Oral
@@ -130,7 +140,7 @@ Numbers below are from `outputs/summary.csv` and `outputs/risk_table.csv`
 * **Missing physics.** Snow water equivalent, soil frost depth, ice jams, dam
   releases (e.g. from reservoirs upstream in Russia) and the speed of the spring
   warm-up are not in the model.
-* **Few years.** About 30 flood seasons per station is a small sample, so the
+* **Few years.** 28 flood seasons per station (1997–2024) is a small sample, so the
   scores are rough.
 
 ## Ideas for next steps
